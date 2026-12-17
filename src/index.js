@@ -430,5 +430,17 @@ loadState().then(async (loaded) => {
   setInterval(tick, CHECK_INTERVAL_MIN * 60 * 1000);
 });
 
-process.once("SIGINT", () => bot.stop("SIGINT"));
-process.once("SIGTERM", () => bot.stop("SIGTERM"));
+async function shutdown(signal) {
+  log(`Recibido ${signal}, apagando...`);
+  try {
+    bot.stop(signal);
+  } catch {}
+  if (pool) {
+    try {
+      await pool.end();
+    } catch {}
+  }
+  process.exit(0);
+}
+process.once("SIGINT", () => shutdown("SIGINT"));
+process.once("SIGTERM", () => shutdown("SIGTERM"));
