@@ -425,15 +425,17 @@ bot.command("probaralerta", async (ctx) => {
 });
 
 log("Arrancando Neo...");
+let stateTimer;
 Promise.race([
   loadState(),
-  new Promise((resolve) =>
-    setTimeout(() => {
+  new Promise((resolve) => {
+    stateTimer = setTimeout(() => {
       log("La carga del estado tarda demasiado, arranco sin él.");
       resolve({});
-    }, 15000)
-  ),
+    }, 15000);
+  }),
 ]).then(async (loaded) => {
+  clearTimeout(stateTimer);
   state = loaded;
   log("Estado cargado, conectando con Telegram...");
   const launchBot = () => {
