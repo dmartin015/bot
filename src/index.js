@@ -176,6 +176,13 @@ async function tick() {
     if (!prev.firstSeenTs) prev.firstSeenTs = Date.now();
     if (!Array.isArray(prev.downtime)) prev.downtime = [];
     if (r.up) {
+      // Recuperación con confirmación: hacen falta 2 comprobaciones
+      // buenas seguidas para anunciar que vuelve (anti-parpadeo).
+      if (!prev.up && (prev.oks || 0) + 1 < FAILS_TO_ALERT) {
+        state[r.name] = { ...prev, oks: (prev.oks || 0) + 1, fails: 0 };
+        if (JSON.stringify(state[r.name]) !== JSON.stringify(prev)) changed = true;
+        continue;
+      }
       if (!prev.up) {
         // Recuperación: guarda la caída en el historial.
         const durationMin = prev.downSinceTs ? Math.max(0, Math.round((Date.now() - prev.downSinceTs) / 60000)) : null;
@@ -186,6 +193,7 @@ async function tick() {
         state[r.name] = {
           up: true,
           fails: 0,
+          oks: 0,
           downSince: null,
           downSinceTs: null,
           version: r.version || prev.version || null,
@@ -204,13 +212,13 @@ async function tick() {
         if (prev.version && r.version && prev.version !== r.version) {
           await sendAlert(`🆕 ${r.name} nueva versión\nAntes: v${prev.version}\nAhora: v${r.version}`);
         }
-        state[r.name] = { ...prev, up: true, fails: 0, downSince: null, downSinceTs: null, version: r.version || prev.version || null };
+        state[r.name] = { ...prev, up: true, fails: 0, oks: 0, downSince: null, downSinceTs: null, version: r.version || prev.version || null };
       }
     } else {
       const fails = (prev.fails || 0) + 1;
       const downSince = prev.downSince || now();
       const downSinceTs = prev.downSinceTs || Date.now();
-      state[r.name] = { ...prev, up: prev.up, fails, downSince, downSinceTs };
+      state[r.name] = { ...prev, up: prev.up, fails, oks: 0, downSince, downSinceTs };
       if (prev.up && fails >= FAILS_TO_ALERT) {
         state[r.name].up = false;
         await sendAlert(
