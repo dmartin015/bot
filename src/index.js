@@ -424,8 +424,18 @@ bot.command("probaralerta", async (ctx) => {
   }
 });
 
-loadState().then(async (loaded) => {
+log("Arrancando Neo...");
+Promise.race([
+  loadState(),
+  new Promise((resolve) =>
+    setTimeout(() => {
+      log("La carga del estado tarda demasiado, arranco sin él.");
+      resolve({});
+    }, 15000)
+  ),
+]).then(async (loaded) => {
   state = loaded;
+  log("Estado cargado, conectando con Telegram...");
   await bot.launch();
   log("Bot arrancado. Revisión cada", CHECK_INTERVAL_MIN, "minutos.");
   tick(); // primera revisión al arrancar
