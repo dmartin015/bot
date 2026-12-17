@@ -214,7 +214,7 @@ async function tick() {
       if (prev.up && fails >= FAILS_TO_ALERT) {
         state[r.name].up = false;
         await sendAlert(
-          `🔴 ${r.name} caído\nDesde: ${downSince}\nError: ${r.error}\nSi te falla solo a ti, revisa tu addon; si falla aquí, es el servidor del addon.`
+          `🔴 ${r.name} caído\nDesde: ${downSince}\nError: ${r.error}`
         );
       }
     }
