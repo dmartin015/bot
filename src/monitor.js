@@ -23,7 +23,10 @@ async function checkAddon(addon) {
     try {
       const res = await fetch(addon.url, {
         signal: controller.signal,
-        headers: { "User-Agent": "stremio-nuvio-bot/0.1 (monitor)" },
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+        },
       });
       const ms = Date.now() - started;
       if (!res.ok) {
@@ -69,7 +72,10 @@ async function checkService(service) {
     try {
       const res = await fetch(service.url, {
         signal: controller.signal,
-        headers: { "User-Agent": "stremio-nuvio-bot/0.1 (monitor)" },
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+        },
       });
       const ms = Date.now() - started;
       if (!res.ok) {
