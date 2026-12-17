@@ -161,6 +161,9 @@ async function tick() {
             : prev.lastDown || null,
         };
         await sendAlert(`🟢 ${r.name} vuelve a estar online\nRecuperado: ${now()}\nTiempo de respuesta: ${r.ms} ms`);
+        if (prev.version && r.version && prev.version !== r.version) {
+          await sendAlert(`🆕 ${r.name} nueva versión\nAntes: v${prev.version}\nAhora: v${r.version}`);
+        }
       } else {
         // Sigue online: avisa solo si ha cambiado de versión.
         if (prev.version && r.version && prev.version !== r.version) {
