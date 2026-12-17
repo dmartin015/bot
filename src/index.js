@@ -436,8 +436,17 @@ Promise.race([
 ]).then(async (loaded) => {
   state = loaded;
   log("Estado cargado, conectando con Telegram...");
-  await bot.launch();
-  log("Bot arrancado. Revisión cada", CHECK_INTERVAL_MIN, "minutos.");
+  const launchBot = () => {
+    bot
+      .launch()
+      .then(() => log("Bot conectado a Telegram."))
+      .catch((err) => {
+        log("Error conectando con Telegram, reintento en 30 s:", err.message);
+        setTimeout(launchBot, 30000);
+      });
+  };
+  launchBot();
+  log("Revisión cada", CHECK_INTERVAL_MIN, "minutos.");
   tick(); // primera revisión al arrancar
   setInterval(tick, CHECK_INTERVAL_MIN * 60 * 1000);
 });
