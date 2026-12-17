@@ -36,7 +36,31 @@ if (!BOT_TOKEN) {
 
 const STATE_FILE = path.join(__dirname, "..", "data", "state.json");
 
-function loadState() {
+// Estado permanente: si hay DATABASE_URL (Postgres, p. ej. Supabase),
+// el estado vive en la tabla neo_state y sobrevive a los reinicios
+// del hosting. Sin DATABASE_URL se usa el archivo data/state.json.
+let pool = null;
+if (process.env.DATABASE_URL) {
+  const { Pool } = require("pg");
+  pool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    ssl: { rejectUnauthorized: false },
+  });
+}
+
+async function loadState() {
+  if (pool) {
+    try {
+      await pool.query(
+        "CREATE TABLE IF NOT EXISTS neo_state (id int PRIMARY KEY, data jsonb NOT NULL)"
+      );
+      const { rows } = await pool.query("SELECT data FROM neo_state WHERE id = 1");
+      if (rows.length) return rows[0].data;
+    } catch (err) {
+      console.error("Error cargando el estado de la BD:", err.message);
+    }
+    return {};
+  }
   try {
     return JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
   } catch {
@@ -44,12 +68,21 @@ function loadState() {
   }
 }
 function saveState(state) {
+  if (pool) {
+    pool
+      .query(
+        "INSERT INTO neo_state (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
+        [JSON.stringify(state)]
+      )
+      .catch((err) => console.error("Error guardando el estado en la BD:", err.message));
+    return;
+  }
   fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
   fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
 }
 
 const bot = new Telegraf(BOT_TOKEN);
-const state = loadState();
+let state = {};
 
 function now() {
   return new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid" });
@@ -389,7 +422,9 @@ bot.command("probaralerta", async (ctx) => {
   }
 });
 
-bot.launch().then(() => {
+loadState().then(async (loaded) => {
+  state = loaded;
+  await bot.launch();
   log("Bot arrancado. Revisión cada", CHECK_INTERVAL_MIN, "minutos.");
   tick(); // primera revisión al arrancar
   setInterval(tick, CHECK_INTERVAL_MIN * 60 * 1000);
