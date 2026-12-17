@@ -169,9 +169,9 @@ async function tick() {
         state[r.name] = { ...prev, up: true, fails: 0, downSince: null, downSinceTs: null, version: r.version || prev.version || null };
       }
     } else {
-      const fails = (prev.up ? 0 : prev.fails) + 1;
-      const downSince = prev.up ? now() : prev.downSince;
-      const downSinceTs = prev.up ? Date.now() : prev.downSinceTs;
+      const fails = (prev.fails || 0) + 1;
+      const downSince = prev.downSince || now();
+      const downSinceTs = prev.downSinceTs || Date.now();
       state[r.name] = { ...prev, up: prev.up, fails, downSince, downSinceTs };
       if (prev.up && fails >= FAILS_TO_ALERT) {
         state[r.name].up = false;
