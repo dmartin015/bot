@@ -5,7 +5,7 @@
 // section: "Servicios" para los Debrid, "Aplicaciones" para Stremio y Nuvio.
 module.exports = [
   { name: "Real-Debrid", url: "https://api.real-debrid.com/rest/1.0/time", via: "API", section: "Servicios" },
-  { name: "AllDebrid", url: "https://api.alldebrid.com/v4/ping", via: "API", section: "Servicios" },
+  { name: "AllDebrid", url: "https://api.alldebrid.com/v4/ping?agent=stremio-nuvio-bot", via: "API", section: "Servicios" },
   { name: "TorBox", url: "https://api.torbox.app/v1/api/stats", via: "API", section: "Servicios" },
   { name: "Stremio", url: "https://www.stremio.com/", via: "web", section: "Aplicaciones" },
   { name: "Nuvio", url: "https://nuvio.io/", via: "web", section: "Aplicaciones" },
