@@ -45,6 +45,8 @@ if (process.env.DATABASE_URL) {
   pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: { rejectUnauthorized: false },
+    connectionTimeoutMillis: 10000,
+    query_timeout: 10000,
   });
 }
 
