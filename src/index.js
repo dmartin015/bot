@@ -11,6 +11,7 @@ const { Telegraf } = require("telegraf");
 const ADDONS = require("./addons");
 const SERVICES = require("./services");
 const { checkAddon, checkAll, checkService, checkAllServices } = require("./monitor");
+const { checkFootballBlocks } = require("./football");
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const ALERT_CHANNEL_ID = process.env.ALERT_CHANNEL_ID; // ej. -1001234567890 o @canal
@@ -154,6 +155,52 @@ function watchedNames() {
 // Si una revisión se queda colgada, la siguiente no se apila encima:
 // se salta y se deja constancia en la consola.
 let tickRunning = false;
+// Bloqueos de fútbol: avisa al empezar, si aparece un addon afectado
+// nuevo durante el episodio, y al levantarse. Estado en state.football.
+async function checkFootball() {
+  try {
+    const items = [...ADDONS, ...SERVICES].filter((i) => i.url);
+    const fb = await checkFootballBlocks(items);
+    const prev = state.football || { active: false, affected: {} };
+    const fmtAffected = (aff) =>
+      Object.entries(aff)
+        .map(([name, ops]) => `${name} (${ops.join(", ")})`)
+        .join(", ");
+    if (fb.active && !prev.active) {
+      const names = Object.keys(fb.affected);
+      await sendAlert(
+        `⚽ Bloqueos de fútbol activos en España\n` +
+          (names.length
+            ? `Addons/servicios afectados: ${fmtAffected(fb.affected)}\n`
+            : `De momento no afectan a ningún addon vigilado.\n`) +
+          `Si algo no te carga, probablemente sea el bloqueo de tu operador, no el addon.`
+      );
+      state.football = { active: true, affected: fb.affected, sinceTs: Date.now() };
+      saveState(state);
+    } else if (fb.active && prev.active) {
+      const newOnes = Object.keys(fb.affected).filter((n) => !prev.affected[n]);
+      if (newOnes.length) {
+        await sendAlert(
+          `⚽ Bloqueos de fútbol: nuevos afectados\n${fmtAffected(
+            Object.fromEntries(newOnes.map((n) => [n, fb.affected[n]]))
+          )}`
+        );
+      }
+      state.football = { ...prev, affected: fb.affected };
+      saveState(state);
+    } else if (!fb.active && prev.active) {
+      await sendAlert("⚽ Bloqueos de fútbol levantados. Todo debería volver a cargar con normalidad.");
+      state.football = { active: false, affected: {}, sinceTs: null };
+      saveState(state);
+    }
+    if (fb.active) {
+      log(`  ⚽ bloqueos activos (${fb.total} IPs), afectados: ${Object.keys(fb.affected).join(", ") || "ninguno"}`);
+    }
+  } catch (err) {
+    log("Error comprobando bloqueos de fútbol:", err && err.message ? err.message : err);
+  }
+}
+
 async function tick() {
   if (tickRunning) {
     log(`[${now()}] revisión anterior todavía en curso, salto esta.`);
@@ -248,6 +295,7 @@ async function tick() {
   if (changed) saveState(state);
   const down = results.filter((r) => !r.up).map((r) => r.name);
   log(`[${now()}] revisión hecha. Caídos ahora: ${down.length ? down.join(", ") : "ninguno"}`);
+  await checkFootball();
   } catch (err) {
     console.error(`[${now()}] error en la revisión:`, err && err.message ? err.message : err);
   } finally {
@@ -290,7 +338,8 @@ const HELP_TEXT =
   "/reportar <nombre> - avisa de que algo te falla y lo compruebo al momento\n" +
   "/comprobar <enlace> - dice si un manifest funciona o no\n" +
   "/historial - última caída de cada addon y servicio, y cuánto duró\n" +
-  "/uptime - % de tiempo online de cada uno en los últimos 7 y 30 días";
+  "/uptime - % de tiempo online de cada uno en los últimos 7 y 30 días\n" +
+  "/futbol - si hay bloqueos de IPs por partidos y a qué addons afectan";
 
 bot.start((ctx) =>
   ctx.reply("Bienvenido a la comunidad de Stremio & Nuvio.\n\nTutoriales: " + TUTORIALES + "\nComandos:\n" + HELP_TEXT)
@@ -397,6 +446,18 @@ bot.command("historial", (ctx) => {
     for (const a of SERVICES.filter((s) => s.section === section)) lines.push(historyLine(a));
   }
   ctx.reply("Historial de caídas:\n" + lines.join("\n"), { parse_mode: "HTML" });
+});
+
+bot.command("futbol", (ctx) => {
+  const fb = state.football;
+  if (!fb || !fb.active) {
+    return ctx.reply("⚽ Sin bloqueos de fútbol activos ahora mismo.");
+  }
+  const names = Object.entries(fb.affected || {});
+  const lines = names.length
+    ? names.map(([name, ops]) => `🔴 ${name} — bloqueado en ${ops.join(", ")}`)
+    : ["De momento no afectan a ningún addon vigilado."];
+  ctx.reply("⚽ Bloqueos de fútbol activos:\n" + lines.join("\n"));
 });
 
 bot.command("uptime", (ctx) => {
