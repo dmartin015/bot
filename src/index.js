@@ -176,10 +176,21 @@ async function tick() {
     if (!prev.firstSeenTs) prev.firstSeenTs = Date.now();
     if (!Array.isArray(prev.downtime)) prev.downtime = [];
     if (r.up) {
+      // Cambio de identidad o de dominio: si el manifest responde pero
+      // con otro id/nombre, o redirige a otro host, hay que reinstalar.
+      if (prev.manifestId && r.manifestId && prev.manifestId !== r.manifestId) {
+        await sendAlert(
+          `⚠️ ${r.name} ha cambiado de identidad\nAntes: ${prev.manifestName || prev.manifestId}\nAhora: ${r.manifestName || r.manifestId}\nProbablemente haya que reinstalar el addon.`
+        );
+      } else if (prev.host && r.host && prev.host !== r.host) {
+        await sendAlert(
+          `⚠️ ${r.name} ha cambiado de dominio\nAntes: ${prev.host}\nAhora: ${r.host}\nActualiza el enlace de instalación del addon.`
+        );
+      }
       // Recuperación con confirmación: hacen falta 2 comprobaciones
       // buenas seguidas para anunciar que vuelve (anti-parpadeo).
       if (!prev.up && (prev.oks || 0) + 1 < FAILS_TO_ALERT) {
-        state[r.name] = { ...prev, oks: (prev.oks || 0) + 1, fails: 0 };
+        state[r.name] = { ...prev, oks: (prev.oks || 0) + 1, fails: 0, manifestId: r.manifestId || prev.manifestId || null, manifestName: r.manifestName || prev.manifestName || null, host: r.host || prev.host || null };
         if (JSON.stringify(state[r.name]) !== JSON.stringify(prev)) changed = true;
         continue;
       }
@@ -197,6 +208,9 @@ async function tick() {
           downSince: null,
           downSinceTs: null,
           version: r.version || prev.version || null,
+          manifestId: r.manifestId || prev.manifestId || null,
+          manifestName: r.manifestName || prev.manifestName || null,
+          host: r.host || prev.host || null,
           firstSeenTs: prev.firstSeenTs,
           downtime: pruned,
           lastDown: prev.downSince
@@ -212,7 +226,7 @@ async function tick() {
         if (prev.version && r.version && prev.version !== r.version) {
           await sendAlert(`🆕 ${r.name} nueva versión\nAntes: v${prev.version}\nAhora: v${r.version}`);
         }
-        state[r.name] = { ...prev, up: true, fails: 0, oks: 0, downSince: null, downSinceTs: null, version: r.version || prev.version || null };
+        state[r.name] = { ...prev, up: true, fails: 0, oks: 0, downSince: null, downSinceTs: null, version: r.version || prev.version || null, manifestId: r.manifestId || prev.manifestId || null, manifestName: r.manifestName || prev.manifestName || null, host: r.host || prev.host || null };
       }
     } else {
       const fails = (prev.fails || 0) + 1;
@@ -276,8 +290,7 @@ const HELP_TEXT =
   "/reportar <nombre> - avisa de que algo te falla y lo compruebo al momento\n" +
   "/comprobar <enlace> - dice si un manifest funciona o no\n" +
   "/historial - última caída de cada addon y servicio, y cuánto duró\n" +
-  "/uptime - % de tiempo online de cada uno en los últimos 7 y 30 días\n" +
-  "/probaralerta [nombre] - manda un aviso de prueba al canal";
+  "/uptime - % de tiempo online de cada uno en los últimos 7 y 30 días";
 
 bot.start((ctx) =>
   ctx.reply("Bienvenido a la comunidad de Stremio & Nuvio.\n\nTutoriales: " + TUTORIALES + "\nComandos:\n" + HELP_TEXT)
@@ -408,29 +421,7 @@ bot.command("uptime", (ctx) => {
   ctx.reply("Tiempo online:\n" + lines.join("\n"), { parse_mode: "HTML" });
 });
 
-bot.command("probaralerta", async (ctx) => {
-  if (!ALERT_CHANNEL_ID) {
-    return ctx.reply("No hay canal de avisos configurado. Pon ALERT_CHANNEL_ID en el .env y reinicia el bot.");
-  }
-  const arg = getArg(ctx);
-  let name = null;
-  if (arg) {
-    const found = findItem(arg);
-    if (!found) return ctx.reply(`No conozco ese nombre. Los que vigilo son: ${watchedNames()}`);
-    name = found.item.name;
-  }
-  const text = name
-    ? `🔴 PRUEBA — ${name} está caído\nEsto es solo una prueba, ${name} NO está caído de verdad. Si ves este mensaje en el canal, los avisos llegan bien.`
-    : "🔔 PRUEBA DE AVISO\nEsto es solo una prueba. Si ves este mensaje en el canal, los avisos llegan bien.";
-  try {
-    const ok = await sendAlert(text);
-    if (!ok) return ctx.reply("No hay canal de avisos configurado. Pon ALERT_CHANNEL_ID en el .env y reinicia el bot.");
-    return ctx.reply("Prueba enviada al canal. Mira si ha llegado.");
-  } catch (err) {
-    log("Error al enviar la prueba de aviso:", err && err.message ? err.message : err);
-    return ctx.reply(`No se pudo enviar la prueba al canal: ${err && err.message ? err.message : err}`);
-  }
-});
+
 
 log("Arrancando Neo...");
 let stateTimer;
