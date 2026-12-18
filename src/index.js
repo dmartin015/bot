@@ -173,7 +173,7 @@ async function checkFootball() {
           (names.length
             ? `Addons/servicios afectados: ${fmtAffected(fb.affected)}\n`
             : `De momento no afectan a ningún addon vigilado.\n`) +
-          `Si algo no te carga, probablemente sea el bloqueo de tu operador, no el addon.`
+          `Si algo no carga, probablemente sea el bloqueo del operador, no el addon.`
       );
       state.football = { active: true, affected: fb.affected, sinceTs: Date.now() };
       saveState(state);
@@ -261,7 +261,7 @@ async function handleTransition(name, type, alertText) {
       longDownAlerted: false,
     };
     await sendAlert(
-      `⚠️ ${name} está inestable\nCae y vuelve cada poco. Dejo de avisar de cada cambio hasta que se estabilice; te mando un resumen cuando lo haga.`
+      `⚠️ ${name} está inestable\nCae y vuelve cada poco, así que no se avisará de cada cambio. Cuando se estabilice llegará un resumen.`
     );
     return;
   }
