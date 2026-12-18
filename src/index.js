@@ -291,7 +291,7 @@ async function checkUnstableExit(name) {
       u.downMs + (u.episodeDownSinceTs ? nowTs - u.episodeDownSinceTs : 0);
     const totalMs = Math.max(1, nowTs - u.sinceTs);
     const pct = Math.max(0, 100 * (1 - downMs / totalMs));
-    const resumen = `Cambios durante el episodio: ${u.changes}. Tiempo caído: ${formatDuration(Math.round(downMs / 60000))} (${fmtPct(pct)} online).`;
+    const resumen = `Ha cambiado de estado ${u.changes} veces. Tiempo caído: ${formatDuration(Math.round(downMs / 60000))} (${fmtPct(pct)} online).`;
     s.unstable = null;
     s.lastUnstableEndTs = nowTs;
     s.transitions = [];
@@ -335,7 +335,7 @@ async function tick() {
         );
       } else if (prev.host && r.host && prev.host !== r.host) {
         await sendAlert(
-          `⚠️ ${r.name} ha cambiado de dominio\nAntes: ${prev.host}\nAhora: ${r.host}\nActualiza el enlace de instalación del addon.`
+          `⚠️ ${r.name} ha cambiado de dominio\nAntes: ${prev.host}\nAhora: ${r.host}\nConviene actualizar el enlace de instalación del addon.`
         );
       }
       // Recuperación con confirmación: hacen falta 2 comprobaciones
@@ -513,7 +513,7 @@ bot.command("reportar", async (ctx) => {
     undefined,
     r.up
       ? `🟢 ${r.name} está online ahora mismo (${r.ms} ms). Si a ti te falla, revisa tu configuración o tu conexión.`
-      : `🔴 Confirmado: ${r.name} está caído ahora mismo (${r.error}). Lo sigo vigilando y aviso en el canal cuando vuelva.`
+      : `🔴 Confirmado: ${r.name} está caído ahora mismo (${r.error}). Se sigue vigilando y se avisará en el canal cuando vuelva.`
   );
 });
 
