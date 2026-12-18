@@ -201,6 +201,110 @@ async function checkFootball() {
   }
 }
 
+
+// --- Modo inestable inteligente ---
+// Si un addon/servicio cambia de estado varias veces en poco tiempo,
+// deja de avisar de cada cambio y manda un único aviso de inestable.
+// La detección pesa los cambios recientes más que los antiguos; el
+// silencio exigido para salir se adapta al ritmo de parpadeo y escala
+// si el episodio se repite. Una caída larga (3 h) avisa aunque esté
+// en inestable, y los cambios durante bloqueos de fútbol no cuentan.
+const HOUR_MS = 60 * 60 * 1000;
+
+function flapScore(transitions, nowTs) {
+  return transitions.reduce(
+    (sum, ts) => sum + Math.exp(-(nowTs - ts) / (2 * HOUR_MS)),
+    0
+  );
+}
+
+async function handleTransition(name, type, alertText) {
+  const s = state[name];
+  const nowTs = Date.now();
+  s.transitions = [...(s.transitions || []), nowTs].filter(
+    (ts) => nowTs - ts < 24 * HOUR_MS
+  );
+  s.lastChangeTs = nowTs;
+  if (s.unstable) {
+    s.unstable.changes++;
+    if (type === "down") s.unstable.episodeDownSinceTs = nowTs;
+    if (type === "up" && s.unstable.episodeDownSinceTs) {
+      s.unstable.downMs += nowTs - s.unstable.episodeDownSinceTs;
+      s.unstable.episodeDownSinceTs = null;
+    }
+    return; // silencio mientras siga inestable
+  }
+  const footballActive = state.football && state.football.active;
+  if (!footballActive && flapScore(s.transitions, nowTs) >= 2.2) {
+    const recent = s.transitions.filter((ts) => nowTs - ts < 6 * HOUR_MS);
+    const intervals = recent.slice(1).map((ts, i) => ts - recent[i]);
+    const avg = intervals.length
+      ? intervals.reduce((a, b) => a + b, 0) / intervals.length
+      : HOUR_MS;
+    let stableNeededMs = Math.min(6 * HOUR_MS, Math.max(HOUR_MS, avg * 3));
+    const recentEpisode =
+      s.lastUnstableEndTs && nowTs - s.lastUnstableEndTs < 12 * HOUR_MS;
+    const episodes = recentEpisode ? (s.unstableEpisodes || 1) + 1 : 1;
+    if (episodes > 1) {
+      stableNeededMs = Math.min(
+        12 * HOUR_MS,
+        stableNeededMs * 2 ** (episodes - 1)
+      );
+    }
+    s.unstableEpisodes = episodes;
+    s.unstable = {
+      sinceTs: nowTs,
+      changes: 1,
+      downMs: 0,
+      episodeDownSinceTs: type === "down" ? nowTs : null,
+      stableNeededMs,
+      longDownAlerted: false,
+    };
+    await sendAlert(
+      `⚠️ ${name} está inestable\nCae y vuelve cada poco. Dejo de avisar de cada cambio hasta que se estabilice; te mando un resumen cuando lo haga.`
+    );
+    return;
+  }
+  await sendAlert(alertText);
+}
+
+async function checkUnstableExit(name) {
+  const s = state[name];
+  if (!s || !s.unstable) return false;
+  const nowTs = Date.now();
+  if (
+    !s.up &&
+    s.downSinceTs &&
+    nowTs - s.downSinceTs >= 3 * HOUR_MS &&
+    !s.unstable.longDownAlerted
+  ) {
+    s.unstable.longDownAlerted = true;
+    await sendAlert(
+      `🔴 ${name} lleva más de 3 horas caído\nDesde: ${s.downSince}\nYa no es parpadeo, es caída larga.`
+    );
+    return true;
+  }
+  const stableFor = nowTs - (s.lastChangeTs || s.unstable.sinceTs);
+  if (stableFor >= s.unstable.stableNeededMs) {
+    const u = s.unstable;
+    const downMs =
+      u.downMs + (u.episodeDownSinceTs ? nowTs - u.episodeDownSinceTs : 0);
+    const totalMs = Math.max(1, nowTs - u.sinceTs);
+    const pct = Math.max(0, 100 * (1 - downMs / totalMs));
+    const resumen = `Cambios durante el episodio: ${u.changes}. Tiempo caído: ${formatDuration(Math.round(downMs / 60000))} (${fmtPct(pct)} online).`;
+    s.unstable = null;
+    s.lastUnstableEndTs = nowTs;
+    s.transitions = [];
+    await sendAlert(
+      s.up
+        ? `✅ ${name} se ha estabilizado\nLleva ${formatDuration(Math.round(stableFor / 60000))} online.\n${resumen}`
+        : `🔴 ${name} sigue caído\nDesde: ${s.downSince}\n${resumen}`
+    );
+    return true;
+  }
+  return false;
+}
+
 async function tick() {
   if (tickRunning) {
     log(`[${now()}] revisión anterior todavía en curso, salto esta.`);
@@ -238,6 +342,7 @@ async function tick() {
       // buenas seguidas para anunciar que vuelve (anti-parpadeo).
       if (!prev.up && (prev.oks || 0) + 1 < FAILS_TO_ALERT) {
         state[r.name] = { ...prev, oks: (prev.oks || 0) + 1, fails: 0, manifestId: r.manifestId || prev.manifestId || null, manifestName: r.manifestName || prev.manifestName || null, host: r.host || prev.host || null };
+        if (await checkUnstableExit(r.name)) changed = true;
         if (JSON.stringify(state[r.name]) !== JSON.stringify(prev)) changed = true;
         continue;
       }
@@ -263,8 +368,17 @@ async function tick() {
           lastDown: prev.downSince
             ? { since: prev.downSince, until: now(), durationMin }
             : prev.lastDown || null,
+          transitions: prev.transitions || [],
+          lastChangeTs: prev.lastChangeTs || null,
+          unstable: prev.unstable || null,
+          unstableEpisodes: prev.unstableEpisodes || 0,
+          lastUnstableEndTs: prev.lastUnstableEndTs || null,
         };
-        await sendAlert(`🟢 ${r.name} vuelve a estar online\nRecuperado: ${now()}\nTiempo de respuesta: ${r.ms} ms`);
+        await handleTransition(
+          r.name,
+          "up",
+          `🟢 ${r.name} vuelve a estar online\nRecuperado: ${now()}\nTiempo de respuesta: ${r.ms} ms`
+        );
         if (prev.version && r.version && prev.version !== r.version) {
           await sendAlert(`🆕 ${r.name} nueva versión\nAntes: v${prev.version}\nAhora: v${r.version}`);
         }
@@ -282,11 +396,14 @@ async function tick() {
       state[r.name] = { ...prev, up: prev.up, fails, oks: 0, downSince, downSinceTs };
       if (prev.up && fails >= FAILS_TO_ALERT) {
         state[r.name].up = false;
-        await sendAlert(
+        await handleTransition(
+          r.name,
+          "down",
           `🔴 ${r.name} caído\nDesde: ${downSince}\nError: ${r.error}`
         );
       }
     }
+    if (await checkUnstableExit(r.name)) changed = true;
     if (JSON.stringify(state[r.name]) !== JSON.stringify(prev)) changed = true;
   }
   if (skipped.length) {
