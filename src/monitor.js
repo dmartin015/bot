@@ -36,7 +36,9 @@ async function checkAddon(addon) {
         if (!json || typeof json !== "object" || !json.id || !json.name) {
           lastError = "manifest sin id/name";
         } else {
-          return { name: addon.name, up: true, ms, version: json.version || null, manifestId: json.id, manifestName: json.name };
+          let host = null;
+          try { host = new URL(res.url).host; } catch {}
+          return { name: addon.name, up: true, ms, version: json.version || null, manifestId: json.id, manifestName: json.name, host };
         }
       }
     } catch (err) {
