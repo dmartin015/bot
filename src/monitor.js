@@ -80,7 +80,10 @@ async function checkService(service) {
         },
       });
       const ms = Date.now() - started;
-      if (!res.ok) {
+      // okStatuses: códigos que cuentan como online aunque no sean 200
+      // (p. ej. el 403 antibots de AllDebrid desde IPs de hosting).
+      const okExtra = (service.okStatuses || []).includes(res.status);
+      if (!res.ok && !okExtra) {
         lastError = `HTTP ${res.status}`;
       } else {
         return { name: service.name, up: true, ms, version: null };
