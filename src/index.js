@@ -218,7 +218,7 @@ function flapScore(transitions, nowTs) {
   );
 }
 
-async function handleTransition(name, type, alertText) {
+async function handleTransition(name, type, alertText, downStartTs) {
   const s = state[name];
   const nowTs = Date.now();
   s.transitions = [...(s.transitions || []), nowTs].filter(
@@ -254,9 +254,12 @@ async function handleTransition(name, type, alertText) {
     s.unstableEpisodes = episodes;
     s.unstable = {
       sinceTs: nowTs,
+      episodeStartTs: recent[0] || nowTs,
       changes: 1,
-      downMs: 0,
-      episodeDownSinceTs: type === "down" ? nowTs : null,
+      // Cuenta también la caída que lo metió en inestable: si entra al
+      // recuperarse, esa caída ya terminó; si entra al caer, sigue.
+      downMs: type === "up" && downStartTs ? nowTs - downStartTs : 0,
+      episodeDownSinceTs: type === "down" ? downStartTs || nowTs : null,
       stableNeededMs,
       longDownAlerted: false,
     };
@@ -289,9 +292,10 @@ async function checkUnstableExit(name) {
     const u = s.unstable;
     const downMs =
       u.downMs + (u.episodeDownSinceTs ? nowTs - u.episodeDownSinceTs : 0);
-    const totalMs = Math.max(1, nowTs - u.sinceTs);
+    const totalMs = Math.max(1, nowTs - (u.episodeStartTs || u.sinceTs));
     const pct = Math.max(0, 100 * (1 - downMs / totalMs));
-    const resumen = `Ha cambiado de estado ${u.changes} veces. Tiempo caído: ${formatDuration(Math.round(downMs / 60000))} (${fmtPct(pct)} online).`;
+    const veces = u.changes === 1 ? "1 vez" : `${u.changes} veces`;
+    const resumen = `Ha cambiado de estado ${veces}. Tiempo caído: ${formatDuration(Math.round(downMs / 60000))} (${fmtPct(pct)} online).`;
     s.unstable = null;
     s.lastUnstableEndTs = nowTs;
     s.transitions = [];
@@ -377,7 +381,8 @@ async function tick() {
         await handleTransition(
           r.name,
           "up",
-          `🟢 ${r.name} vuelve a estar online\nRecuperado: ${now()}\nTiempo de respuesta: ${r.ms} ms`
+          `🟢 ${r.name} vuelve a estar online\nRecuperado: ${now()}\nTiempo de respuesta: ${r.ms} ms`,
+          prev.downSinceTs
         );
         if (prev.version && r.version && prev.version !== r.version) {
           await sendAlert(`🆕 ${r.name} nueva versión\nAntes: v${prev.version}\nAhora: v${r.version}`);
@@ -399,7 +404,8 @@ async function tick() {
         await handleTransition(
           r.name,
           "down",
-          `🔴 ${r.name} caído\nDesde: ${downSince}\nError: ${r.error}`
+          `🔴 ${r.name} caído\nDesde: ${downSince}\nError: ${r.error}`,
+          downSinceTs
         );
       }
     }
