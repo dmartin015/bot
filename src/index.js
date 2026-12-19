@@ -160,7 +160,13 @@ let tickRunning = false;
 async function checkFootball() {
   try {
     const items = [...ADDONS, ...SERVICES].filter((i) => i.url);
-    const fb = await checkFootballBlocks(items);
+    const fb = await checkFootballBlocks(items, state.spanishIps || {});
+    // Sin bloqueos se aprenden las IPs españolas de cada addon
+    // (vía xdp.es) para cruzarlas durante el próximo episodio.
+    if (!fb.active && fb.spanishIps && Object.keys(fb.spanishIps).length) {
+      state.spanishIps = { ...(state.spanishIps || {}), ...fb.spanishIps };
+      saveState(state);
+    }
     const prev = state.football || { active: false, affected: {} };
     // Mismo estilo que /futbol: una línea por addon/servicio.
     const fmtAffected = (aff, emoji, label) =>
@@ -191,6 +197,23 @@ async function checkFootball() {
             "🔴",
             "bloqueado en"
           )}`
+        );
+      }
+      // Posibles que aparecen o ganan operadores durante el episodio.
+      const prevPossible = prev.possible || {};
+      const worsePossible = Object.keys(fb.possible || {}).filter(
+        (n) =>
+          !fb.affected[n] &&
+          (!prevPossible[n] ||
+            fb.possible[n].some((op) => !prevPossible[n].includes(op)))
+      );
+      if (worsePossible.length) {
+        await sendAlert(
+          `⚽ Bloqueos de fútbol: posibles afectados\n${fmtAffected(
+            Object.fromEntries(worsePossible.map((n) => [n, fb.possible[n]])),
+            "🟠",
+            "posiblemente afectado en"
+          )} (Cloudflare)`
         );
       }
       state.football = { ...prev, affected: fb.affected, possible: fb.possible || {} };
