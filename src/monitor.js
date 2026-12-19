@@ -38,7 +38,13 @@ async function checkAddon(addon) {
         } else {
           let host = null;
           try { host = new URL(res.url).host; } catch {}
-          return { name: addon.name, up: true, ms, version: json.version || null, manifestId: json.id, manifestName: json.name, host };
+          // resources puede venir como lista de strings o de objetos
+          // { name, types }; se normaliza a lista de nombres.
+          const resources = Array.isArray(json.resources)
+            ? json.resources.map((r) => (typeof r === "string" ? r : r && r.name)).filter(Boolean)
+            : [];
+          const types = Array.isArray(json.types) ? json.types : [];
+          return { name: addon.name, up: true, ms, version: json.version || null, manifestId: json.id, manifestName: json.name, host, resources, types };
         }
       }
     } catch (err) {
