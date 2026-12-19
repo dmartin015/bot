@@ -272,7 +272,7 @@ async function handleTransition(name, type, alertText, downStartTs) {
     );
     return;
   }
-  await sendAlert(alertText);
+  if (alertText) await sendAlert(alertText);
 }
 
 async function checkUnstableExit(name) {
@@ -328,6 +328,26 @@ async function tick() {
     log(`  ${r.up ? "🟢" : "🔴"} ${r.name} — ${r.up ? `${r.ms} ms${r.version ? ` (v${r.version})` : ""}` : r.error}`);
   }
   let changed = false;
+  // Causa común: caídas confirmadas en esta revisión que comparten
+  // hosting (mismo dominio raíz) se anuncian juntas, no una a una.
+  const rootDomain = (host) =>
+    host ? host.split(".").slice(-2).join(".") : null;
+  const downGroups = {};
+  for (const r of results) {
+    const p = state[r.name];
+    if (!r.up && p && p.up && (p.fails || 0) + 1 >= FAILS_TO_ALERT) {
+      const item = [...ADDONS, ...SERVICES].find((i) => i.name === r.name);
+      let host = p.host || null;
+      if (!host && item && item.url) {
+        try { host = new URL(item.url).hostname; } catch {}
+      }
+      const root = rootDomain(host);
+      if (root) (downGroups[root] = downGroups[root] || []).push(r.name);
+    }
+  }
+  const groupedDown = new Set(
+    Object.values(downGroups).filter((g) => g.length >= 2).flat()
+  );
   for (const r of results) {
     const prev = state[r.name] || { up: true, fails: 0, downSince: null, downSinceTs: null, version: null, lastDown: null };
     // Normaliza entradas antiguas: desde cuándo se vigila y el
@@ -346,10 +366,34 @@ async function tick() {
           `⚠️ ${r.name} ha cambiado de dominio\nAntes: ${prev.host}\nAhora: ${r.host}\nConviene actualizar el enlace de instalación del addon.`
         );
       }
+      // Deja de ofrecer streams: el manifest ya no declara el recurso
+      // stream que antes sí declaraba.
+      if (
+        Array.isArray(prev.resources) &&
+        prev.resources.includes("stream") &&
+        Array.isArray(r.resources) &&
+        !r.resources.includes("stream")
+      ) {
+        await sendAlert(
+          `⚠️ ${r.name} ya no ofrece streams\nSu manifest ha dejado de declarar el recurso de streams. Puede que ya no sirva para ver contenido.`
+        );
+      }
+      // Posible secuestro: nombre nuevo con palabras de spam.
+      const spamWords = ["gratis", "free premium", "casino", "crypto", "telegram", "whatsapp", "apuestas"];
+      if (
+        prev.manifestName &&
+        r.manifestName &&
+        prev.manifestName !== r.manifestName &&
+        spamWords.some((w) => r.manifestName.toLowerCase().includes(w))
+      ) {
+        await sendAlert(
+          `🚨 ${r.name} puede haber sido secuestrado\nEl manifest ahora se llama «${r.manifestName}». Por seguridad, conviene desinstalar el addon hasta que se aclare.`
+        );
+      }
       // Recuperación con confirmación: hacen falta 2 comprobaciones
       // buenas seguidas para anunciar que vuelve (anti-parpadeo).
       if (!prev.up && (prev.oks || 0) + 1 < FAILS_TO_ALERT) {
-        state[r.name] = { ...prev, oks: (prev.oks || 0) + 1, fails: 0, manifestId: r.manifestId || prev.manifestId || null, manifestName: r.manifestName || prev.manifestName || null, host: r.host || prev.host || null };
+        state[r.name] = { ...prev, oks: (prev.oks || 0) + 1, fails: 0, manifestId: r.manifestId || prev.manifestId || null, manifestName: r.manifestName || prev.manifestName || null, host: r.host || prev.host || null, resources: r.resources || prev.resources || null, types: r.types || prev.types || null };
         if (await checkUnstableExit(r.name)) changed = true;
         if (JSON.stringify(state[r.name]) !== JSON.stringify(prev)) changed = true;
         continue;
@@ -371,6 +415,8 @@ async function tick() {
           manifestId: r.manifestId || prev.manifestId || null,
           manifestName: r.manifestName || prev.manifestName || null,
           host: r.host || prev.host || null,
+          resources: r.resources || prev.resources || null,
+          types: r.types || prev.types || null,
           firstSeenTs: prev.firstSeenTs,
           downtime: pruned,
           lastDown: prev.downSince
@@ -396,7 +442,7 @@ async function tick() {
         if (prev.version && r.version && prev.version !== r.version) {
           await sendAlert(`🆕 ${r.name} nueva versión\nAntes: v${prev.version}\nAhora: v${r.version}`);
         }
-        state[r.name] = { ...prev, up: true, fails: 0, oks: 0, downSince: null, downSinceTs: null, version: r.version || prev.version || null, manifestId: r.manifestId || prev.manifestId || null, manifestName: r.manifestName || prev.manifestName || null, host: r.host || prev.host || null };
+        state[r.name] = { ...prev, up: true, fails: 0, oks: 0, downSince: null, downSinceTs: null, version: r.version || prev.version || null, manifestId: r.manifestId || prev.manifestId || null, manifestName: r.manifestName || prev.manifestName || null, host: r.host || prev.host || null, resources: r.resources || prev.resources || null, types: r.types || prev.types || null };
       }
     } else {
       const fails = (prev.fails || 0) + 1;
@@ -408,13 +454,22 @@ async function tick() {
         await handleTransition(
           r.name,
           "down",
-          `🔴 ${r.name} caído\nDesde: ${downSince}\nError: ${r.error}`,
+          groupedDown.has(r.name)
+            ? null // se anuncia junto a su grupo al final de la revisión
+            : `🔴 ${r.name} caído\nDesde: ${downSince}\nError: ${r.error}`,
           downSinceTs
         );
       }
     }
     if (await checkUnstableExit(r.name)) changed = true;
     if (JSON.stringify(state[r.name]) !== JSON.stringify(prev)) changed = true;
+  }
+  for (const [root, names] of Object.entries(downGroups)) {
+    if (names.length >= 2) {
+      await sendAlert(
+        `🔴 Han caído ${names.length} addons/servicios del mismo servidor (${root})\n${names.join(", ")}\nParece una caída del hosting, no de cada addon por separado.`
+      );
+    }
   }
   if (skipped.length) {
     log("Sin configurar (sin URL de manifest):", skipped.map((s) => s.name).join(", "));
