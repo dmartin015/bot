@@ -107,13 +107,73 @@ async function resolveAll(host) {
   return [...ips];
 }
 
-// items: [{ name, url }]
-// -> { active, total, affected: {nombre:[operadores]},
-//      possible: {nombre:[operadores]} }
-async function checkFootballBlocks(items) {
+
+// Resolvedor DNS en Madrid (xdp.es): devuelve las IPs que ve un
+// usuario en España, que con Cloudflare no son las que ven los DNS
+// públicos. Ojo: durante un episodio reescribe las IPs bloqueadas
+// por vecinas libres, así que solo sirve para aprender la IP
+// española de cada host cuando no hay bloqueos y cruzarla después.
+async function resolveSpanish(host) {
+  try {
+    const q = [0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    for (const part of host.split(".")) {
+      q.push(part.length, ...[...part].map((c) => c.charCodeAt(0)));
+    }
+    q.push(0, 0, 1, 0, 1);
+    const dnsParam = Buffer.from(q).toString("base64url");
+    const res = await fetch(`https://lite.xdp.es/dns-query?dns=${dnsParam}`, {
+      headers: { accept: "application/dns-message" },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return [];
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 12) return [];
+    const qd = buf.readUInt16BE(4);
+    const an = buf.readUInt16BE(6);
+    let off = 12;
+    const skipName = () => {
+      while (off < buf.length) {
+        const len = buf[off];
+        if (len === 0) { off += 1; return; }
+        if ((len & 0xc0) === 0xc0) { off += 2; return; }
+        off += len + 1;
+      }
+    };
+    for (let i = 0; i < qd; i++) { skipName(); off += 4; }
+    const ips = [];
+    for (let i = 0; i < an && off + 10 <= buf.length; i++) {
+      skipName();
+      const type = buf.readUInt16BE(off);
+      const rdlen = buf.readUInt16BE(off + 8);
+      off += 10;
+      if (type === 1 && rdlen === 4 && off + 4 <= buf.length) {
+        ips.push([...buf.subarray(off, off + 4)].join("."));
+      }
+      off += rdlen;
+    }
+    return ips;
+  } catch {
+    return [];
+  }
+}
+
+// items: [{ name, url }], knownSpanish: {nombre:[IPs españolas]}
+// -> { active, total, affected, possible, spanishIps }
+// Sin bloqueos, spanishIps trae las IPs españolas recién aprendidas
+// vía xdp.es para guardarlas; con bloqueos se cruzan las guardadas.
+async function checkFootballBlocks(items, knownSpanish = {}) {
   const { byOperator, total } = await fetchBlocked();
   const affected = {};
   const possible = {};
+  const spanishIps = {};
+  if (total === 0) {
+    for (const item of items) {
+      let host;
+      try { host = new URL(item.url).hostname; } catch { continue; }
+      const ips = await resolveSpanish(host);
+      if (ips.length) spanishIps[item.name] = ips;
+    }
+  }
   if (total > 0) {
     const ranges = await cloudflareRanges();
     // Operadores con alguna IP de Cloudflare bloqueada.
@@ -130,19 +190,22 @@ async function checkFootballBlocks(items) {
         continue;
       }
       const ips = await resolveAll(host);
-      if (!ips.length) continue;
+      // Las IPs españolas guardadas cuentan para el cruce confirmado:
+      // son las que un usuario en España recibe de verdad.
+      const allIps = [...new Set([...ips, ...(knownSpanish[item.name] || [])])];
+      if (!allIps.length) continue;
       const ops = OPERATORS.map((o) => o.name).filter(
-        (op) => byOperator[op] && ips.some((ip) => byOperator[op].has(ip))
+        (op) => byOperator[op] && allIps.some((ip) => byOperator[op].has(ip))
       );
       if (ops.length) {
         affected[item.name] = ops;
         continue;
       }
-      const behindCf = ips.some((ip) => isCloudflareIp(ip, ranges));
+      const behindCf = allIps.some((ip) => isCloudflareIp(ip, ranges));
       if (behindCf && cfBlockedOps.length) possible[item.name] = cfBlockedOps;
     }
   }
-  return { active: total > 0, total, affected, possible };
+  return { active: total > 0, total, affected, possible, spanishIps };
 }
 
 module.exports = { checkFootballBlocks, OPERATORS };
