@@ -168,14 +168,18 @@ async function checkFootball() {
         .join(", ");
     if (fb.active && !prev.active) {
       const names = Object.keys(fb.affected);
+      const possibleNames = Object.keys(fb.possible || {});
       await sendAlert(
         `⚽ Bloqueos de fútbol activos en España\n` +
           (names.length
-            ? `Addons/servicios afectados: ${fmtAffected(fb.affected)}\n`
+            ? `Afectados: ${fmtAffected(fb.affected)}\n`
             : `De momento no afectan a ningún addon vigilado.\n`) +
+          (possibleNames.length
+            ? `Posiblemente afectados (van tras Cloudflare): ${fmtAffected(fb.possible)}\n`
+            : ``) +
           `Si algo no carga, probablemente sea el bloqueo del operador, no el addon.`
       );
-      state.football = { active: true, affected: fb.affected, sinceTs: Date.now() };
+      state.football = { active: true, affected: fb.affected, possible: fb.possible || {}, sinceTs: Date.now() };
       saveState(state);
     } else if (fb.active && prev.active) {
       const newOnes = Object.keys(fb.affected).filter((n) => !prev.affected[n]);
@@ -186,11 +190,11 @@ async function checkFootball() {
           )}`
         );
       }
-      state.football = { ...prev, affected: fb.affected };
+      state.football = { ...prev, affected: fb.affected, possible: fb.possible || {} };
       saveState(state);
     } else if (!fb.active && prev.active) {
       await sendAlert("⚽ Bloqueos de fútbol levantados. Todo debería volver a cargar con normalidad.");
-      state.football = { active: false, affected: {}, sinceTs: null };
+      state.football = { active: false, affected: {}, possible: {}, sinceTs: null };
       saveState(state);
     }
     if (fb.active) {
@@ -577,9 +581,15 @@ bot.command("futbol", (ctx) => {
     return ctx.reply("⚽ Sin bloqueos de fútbol activos ahora mismo.");
   }
   const names = Object.entries(fb.affected || {});
-  const lines = names.length
-    ? names.map(([name, ops]) => `🔴 ${name} — bloqueado en ${ops.join(", ")}`)
-    : ["De momento no afectan a ningún addon vigilado."];
+  const possible = Object.entries(fb.possible || {});
+  const lines = [
+    ...(names.length
+      ? names.map(([name, ops]) => `🔴 ${name} — bloqueado en ${ops.join(", ")}`)
+      : ["De momento no afectan a ningún addon vigilado."]),
+    ...possible.map(
+      ([name, ops]) => `🟠 ${name} — posiblemente afectado en ${ops.join(", ")} (Cloudflare)`
+    ),
+  ];
   ctx.reply("⚽ Bloqueos de fútbol activos:\n" + lines.join("\n"));
 });
 
