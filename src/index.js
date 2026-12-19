@@ -162,20 +162,28 @@ async function checkFootball() {
     const items = [...ADDONS, ...SERVICES].filter((i) => i.url);
     const fb = await checkFootballBlocks(items);
     const prev = state.football || { active: false, affected: {} };
-    const fmtAffected = (aff) =>
-      Object.entries(aff)
-        .map(([name, ops]) => `${name} (${ops.join(", ")})`)
-        .join(", ");
+    // Agrupa por conjunto de operadores para no repetirlos tras cada
+    // nombre: «en Movistar, DIGI y Vodafone: A, B, C».
+    const fmtAffected = (aff) => {
+      const groups = {};
+      for (const [name, ops] of Object.entries(aff)) {
+        const key = ops.join(", ");
+        (groups[key] = groups[key] || []).push(name);
+      }
+      return Object.entries(groups)
+        .map(([ops, names]) => `en ${ops}: ${names.join(", ")}`)
+        .join("\n");
+    };
     if (fb.active && !prev.active) {
       const names = Object.keys(fb.affected);
       const possibleNames = Object.keys(fb.possible || {});
       await sendAlert(
         `⚽ Bloqueos de fútbol activos en España\n` +
           (names.length
-            ? `Afectados: ${fmtAffected(fb.affected)}\n`
-            : `De momento no afectan a ningún addon vigilado.\n`) +
+            ? `🔴 Afectados\n${fmtAffected(fb.affected)}\n`
+            : `De momento no hay afectados confirmados.\n`) +
           (possibleNames.length
-            ? `Posiblemente afectados (van tras Cloudflare): ${fmtAffected(fb.possible)}\n`
+            ? `🟠 Posiblemente afectados (van tras Cloudflare)\n${fmtAffected(fb.possible)}\n`
             : ``) +
           `Si algo no carga, probablemente sea el bloqueo del operador, no el addon.`
       );
