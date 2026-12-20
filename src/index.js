@@ -545,7 +545,7 @@ const HELP_TEXT =
   "/estado [nombre] - comprueba ahora mismo si están online (o solo uno)\n" +
   "/reportar <nombre> - avisa de que algo te falla y lo compruebo al momento\n" +
   "/comprobar <enlace> - dice si un manifest funciona o no\n" +
-  "/historial - última caída de cada addon y servicio, y cuánto duró\n" +
+  "/historial [nombre] - última caída de cada addon y servicio, o de uno en concreto\n" +
   "/uptime - % de tiempo online de cada uno en los últimos 7 y 30 días\n" +
   "/futbol - si hay bloqueos de IPs por partidos y a qué addons afectan";
 
@@ -639,6 +639,28 @@ bot.command("comprobar", async (ctx) => {
 });
 
 bot.command("historial", (ctx) => {
+  const arg = getArg(ctx);
+  if (arg) {
+    const found = findItem(arg);
+    if (!found) return ctx.reply(`No conozco ese nombre. Los que vigilo son: ${watchedNames()}`);
+    const { item } = found;
+    const s = state[item.name];
+    if (!s) return ctx.reply(`⚪ ${item.name} — sin datos todavía`);
+    const lines = [
+      s.up
+        ? `🟢 ${item.name} — online ahora`
+        : `🔴 ${item.name} — caído desde ${s.downSince}`,
+    ];
+    if (s.lastDown) {
+      lines.push(
+        `Última caída: ${s.lastDown.since} → ${s.lastDown.until}, duró ${formatDuration(s.lastDown.durationMin ?? 0)}`
+      );
+    } else {
+      lines.push("Sin caídas registradas.");
+    }
+    if (s.unstable) lines.push("⚠️ Está en modo inestable.");
+    return ctx.reply(lines.join("\n"));
+  }
   const historyLine = (a) => {
     const s = state[a.name];
     if (!s) return `⚪ ${a.name} — sin datos todavía`;
