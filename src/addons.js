@@ -7,7 +7,7 @@ module.exports = [
   { name: "PeLis", url: "https://pelis-addon.com/manifest.json" },
   { name: "Cometa", url: "https://cometa.stremx.net/manifest.json" },
   { name: "StreamThru Torz", url: "https://stremthru.13377001.xyz/stremio/torz/manifest.json" },
-  { name: "AnimES", url: "https://pigamer37.alwaysdata.net/manifest.json" },
+  { name: "AnimES", url: "https://eb33844c60da-animeflv-stremio-addon.baby-beamup.club/manifest.json" },
   { name: "MediaFusion", url: "https://mediafusion.elfhosted.com/manifest.json" },
   { name: "Meteor", url: "https://meteorfortheweebs.midnightignite.me/manifest.json" },
   { name: "Sootio", url: "https://sooti.info/manifest.json" },
